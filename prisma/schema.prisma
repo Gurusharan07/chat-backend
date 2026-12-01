@@ -1,0 +1,59 @@
+// Prisma schema: the relational side (users, chats, chat members).
+// Messages, read receipts and last seen live in Firestore, not here.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ChatType {
+  direct
+  group
+}
+
+/// A person who can chat.
+model User {
+  id          String       @id @default(uuid()) @db.Uuid
+  displayName String       @db.VarChar(100)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(6)
+  memberships ChatMember[]
+
+  @@map("users")
+}
+
+/// One conversation: 1:1 ("direct") or a group.
+model Chat {
+  id             String       @id @default(uuid()) @db.Uuid
+  type           ChatType     @default(direct)
+  /// Group name. Null for 1:1 chats.
+  name           String?      @db.VarChar(100)
+  /// User who created the group. Null for 1:1 chats.
+  createdBy      String?      @db.Uuid
+  /// Canonical "<smallerUserId>:<largerUserId>" for 1:1 chats. The unique index guarantees
+  /// one chat per pair, even under concurrent requests. Null for groups (many nulls are allowed).
+  directKey      String?      @unique @db.VarChar(80)
+  createdAt      DateTime     @default(now()) @db.Timestamptz(6)
+  /// Bumped on every message so chat lists can be sorted by recent activity.
+  lastActivityAt DateTime     @default(now()) @db.Timestamptz(6)
+  members        ChatMember[]
+
+  @@index([lastActivityAt])
+  @@map("chats")
+}
+
+/// Which users belong to which chat.
+model ChatMember {
+  chatId   String   @db.Uuid
+  userId   String   @db.Uuid
+  joinedAt DateTime @default(now()) @db.Timestamptz(6)
+  chat     Chat     @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([chatId, userId])
+  @@index([userId])
+  @@map("chatMembers")
+}
